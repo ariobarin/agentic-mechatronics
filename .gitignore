@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.nbi
+*.nbc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# mechkit self-test
+mechkit/test_output/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
