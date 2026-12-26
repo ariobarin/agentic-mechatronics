@@ -1,89 +1,109 @@
+![Agentic Mechatronics — deterministic hardware gates for parametric CAD assemblies](docs/media/og_agentic_mechatronics.png)
+
 # Agentic Mechatronics
 
-How to get AI agents to design physical products (enclosures, mechanisms, PCBs, wiring, firmware) without a human catching every mistake by eye.
+A part can have `0.0 mm³` overlap where it sits and still be physically impossible to assemble. `mechkit` is a deterministic hardware gate runner (`pytest` + `ruff` for parametric CAD assemblies) that exits `1` when geometry, fasteners, tolerances, or build order fail.
 
-## Why agents can code but struggle with hardware
+Run one command against the bundled [`examples/geared_actuator`](examples/geared_actuator/mechkit.toml) assembly:
 
-A coding agent works inside a loop someone else built. The compiler rejects nonsense, the tests reject wrong answers, and both reply in seconds.
+```text
+$ mechkit gate examples/geared_actuator
+mechkit 0.2.0 gate: examples/geared_actuator
 
-Hardware has no such loop by default. A CAD kernel will happily build a gear that can never be inserted, a screw that bottoms out before it clamps, or a mains terminal within reach of a finger. The first "compile error" is a scrapped part. Adding "be careful about tolerances" to the prompt does not fix this, because nothing checks the answer.
+GATE      STATUS  CHECKS   P0   P1     TIME
+contract  PASS        23    0    0   0.00 s
+lint      PASS         8    0    0   0.00 s
+bom       PASS        11    0    0   0.00 s
+dfm       PASS         6    0    0   6.84 s
+clashes   PASS         6    0    0   3.32 s
+sequence  PASS        10    0    0   4.09 s
+step      PASS         8    0    0   1.18 s
 
-So build the loop. Turn physical rules into scripts that exit 1, and let the agent iterate against them.
+HOLD POINTS, measure before print (1)
+  motor.screw_hole_depth_mm = 4.5 (seller listing, no drawing)
+      Clones vary. Turn an M3 screw in by hand and measure how far it goes before you fit the M3x8 screws.
 
-```mermaid
-flowchart LR
-    B[Brief] --> I[Intake gate]
-    I --> S[(params.py<br/>component_specs.json)]
-    S --> D[CAD · PCB · wiring<br/>BOM · firmware]
-    D --> G{Gates<br/>lint · DFM · physics<br/>clash · build order}
-    G -- exit 1 --> D
-    G -- exit 0 --> A{Fresh auditors<br/>+ visual review}
-    A -- "P0/P1: fix it,<br/>add the missing rule" --> D
-    A -- 0 valid P0/P1 --> R[Release with<br/>hold points]
+SKIPPED, not verified (5)
+  bom: FUSE-2A (bought but not modelled in the CAD)
+  dfm: strength across layers (no [dfm] load_reviews)
+  dfm: output_shaft (no DFM rules for process CNC)
+  sequence: Motor cable (flexible, routed by hand)
+  step: mate M008 (gear_ratio pinion_15t / wheel_37t: geometry cannot prove it)
+
+PASS  72 checks, 0 P0, 0 P1, 1 hold point, 5 skipped  [21.3 s, 5.8 s of it loading the CAD]
 ```
 
-The arrow that matters most is the one from audit back to design. Each finding becomes a rule, so the same mistake cannot pass twice.
+Inject four silent hardware bugs with [`break_demo.py`](examples/geared_actuator/break_demo.py) — every one turns the gate red:
 
-## What is here
+```text
+$ python examples/geared_actuator/break_demo.py
 
-| File | Use it to |
-|---|---|
-| [METHODOLOGY.md](METHODOLOGY.md) | Learn the 8 verification layers, for any physical product |
-| [EXAMPLES.md](EXAMPLES.md) | See them applied to a gaming mouse, a robot arm and a keyboard |
-| [prompts/HARDWARE_AGENT_PROMPT.md](prompts/HARDWARE_AGENT_PROMPT.md) | Give your agent the whole discipline in one file |
-| [mechkit/](mechkit/README.md) | Run the geometry gates: DFM, insertion paths, build order, multi-pose clashes, STEP export, assembly film |
+CAUGHT  Trapped gear: a 3.2 mm dust lip under the rim
+        mechkit gate --only clashes,sequence  ->  exit 1
+        P0  SEQ-07: Wheel 37T: trapped: 0.0 mm3 overlap where installed, first contact after 6.58 mm, 11.7 mm3 at 13.06 mm
+        the clashes gate alone passes this design
+
+CAUGHT  Bottomed screw: M3x10 instead of M3x8
+        mechkit gate --only lint  ->  exit 1
+        P0  FAST-motor: bottoms out: 10 - 4 clamped = 6.00 mm deep, but only 4.00 mm is usable in a 4.5 mm hole [unmeasured: motor.screw_hole_depth_mm]
+
+CAUGHT  Failed stack: bearing seat 0.1 mm smaller
+        mechkit gate --only lint  ->  exit 1
+        P0  TOL-bearing_seat: nominal 0.024, worst case -0.080 to 0.129, RSS -0.076 to 0.125, OUTSIDE 0 to 0.25 mm (worst-case); largest contributor printed seat +/-0.1
+
+CAUGHT  Blind control: the pose that must clash does not
+        mechkit gate --only clashes  ->  exit 1
+        P0  CTRL-BLIND: control pose 'CONTROL cover 2 mm too low' must clash, and 0 clashes were found: the check is blind
+
+4 of 4 caught
+```
 
 ## Quickstart
 
-**1. Instruct the agent.** Copy the prompt into your project as `AGENTS.md`, `CLAUDE.md` or a system prompt, then give it a brief.
-
-**2. Give it the gates.** You need Python 3.12 and `ffmpeg` on PATH.
+Requires Python 3.11+. Do **not** run `pip install mechkit` (that PyPI name belongs to an unrelated package).
 
 ```bash
 git clone https://github.com/ariobarin/agentic-mechatronics
 cd agentic-mechatronics
-pip install -e .
-python mechkit/test_kit.py      # 46 checks, a few minutes
+
+pip install -e .              # pure-Python core (contract, lint, BOM, freshness, CLI) — <2 s, zero C++ deps
+pytest -m "not slow"          # 55 core unit tests in a few seconds
+
+pip install -e ".[cad]"       # adds CadQuery + VTK for DFM, clashes, insertion paths, STEP, and inspect PNGs
+mechkit gate examples/geared_actuator
+python examples/geared_actuator/break_demo.py
 ```
 
-**3. Ask a question that a clash check cannot answer.** This gear fits perfectly where it sits, and can never get there:
+`ffmpeg` is **not** required for the quickstart, tests, gates, or `mechkit inspect`; it is only needed if you run `mechkit video`.
 
-```python
-import cadquery as cq
-from mechkit import check_insertion_path
+![Geared Actuator exploded along its insertion vectors](docs/media/geared_actuator_exploded.png)
 
-gear = cq.Workplane("XY", origin=(0, 0, 10)).circle(20).extrude(8)
-housing = (cq.Workplane("XY").box(60, 60, 40, centered=(True, True, False))
-           .cut(cq.Workplane("XY", origin=(0, 0, 5)).circle(22).extrude(25))     # bay
-           .cut(cq.Workplane("XY", origin=(0, 0, 30)).circle(15).extrude(10)))   # mouth, too narrow
+## CLI
 
-r = check_insertion_path(gear, housing, axis_vec=(0, 0, 1), travel_mm=60)
-print(r["installed_overlap_mm3"], r["status"], r["first_contact_mm"])            # 0.0 trapped 12.0
-```
-
-## Receipts
-
-These rules come from two real designs made in a row by agents, **P300 Pro** and **P180 Mini** — full parametric source, audit reports, and 3D exports live at **[github.com/ariobarin/p-series](https://github.com/ariobarin/p-series)** and **[pseries.ariobarin.com](https://pseries.ariobarin.com)**. Every made part is generated by CadQuery code. No outside STL or STEP was used as a starting point; the only model files the code reads back are its own exports, to check them.
-
-If the printed parts resemble other people's, that is the process showing. Teardrop holes, diamond openings and support-free orientations are what a 45° overhang limit leaves you with, and the DFM gate pushes every part towards them.
-
-| Independent audit | P300, first design | P180, started with P300's rules and tools |
-|---|---:|---:|
-| Wave 1: blocking defects | **48** | **2** |
-| Wave 2 | 4 | **0** |
-| Wave 3 | 1 | not needed |
-
-| Tooling | Result |
+| Command | What it does |
 |---|---|
-| DFM and 12-pose clash sweeps, rewritten as `mechkit` | **6–7× faster** (`68 s → 10 s` DFM; `902 s → 151 s` clash on 517 parts) |
-| Assembly-order collisions caught automatically by swept path checks (P300 + P180) | **5** |
+| `mechkit init [dir]` | Scaffolds a starter `mechkit.toml`, `specs.json`, `assembly.py`, and `bom.csv` |
+| `mechkit gate [dir]` | Runs `contract`, `lint`, `bom`, `dfm`, `clashes`, `sequence`, and `step`; exits `1` on any open P0 (`--json`, `--only`, `--skip`, `--report`) |
+| `mechkit inspect [dir]` | Renders headless VTK PNGs (`ortho_6view.png`, `exploded.png`, `section_x/y/z.png`) for human or vision-model review ([example ortho](docs/media/geared_actuator_ortho.png)) |
+| `mechkit release [dir]` | Runs every gate; if all pass, writes AP214 `.step`, `ASSEMBLY_TREE.md`, `mates_and_joints.json`, `gate_report.json`, and `VERIFICATION_DOSSIER.md` |
+| `mechkit video [dir]` | Optional piece-by-piece assembly MP4 + contact sheet (requires `ffmpeg` on PATH) |
 
-The 48 are 31 P0 findings plus 17 parts that failed the manufacturability audit, with some defects reported by more than one auditor. Read the table as a case study, not a controlled trial: P180 was also smaller and simpler, and its first wave had one auditor instead of four. Both designs were verified in software only, and neither had been built at the time of writing.
+## Documentation
 
-[Four defects that shaped the method](METHODOLOGY.md#where-the-rules-came-from) shows what the audits actually found.
+| File | Purpose |
+|---|---|
+| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | The four real engineering scars that created these gates, and the 1:1 verification map |
+| [docs/CONTRACT.md](docs/CONTRACT.md) | Complete schema reference for `mechkit.toml` and `specs.json` |
+| [skills/mechkit/SKILL.md](skills/mechkit/SKILL.md) | Drop-in Agent Skill for Claude Code, Codex, Cursor, and Antigravity |
+| [prompts/HARDWARE_AGENT_PROMPT.md](prompts/HARDWARE_AGENT_PROMPT.md) | Drop-in `AGENTS.md` / `CLAUDE.md` engineering loop bound to `mechkit` |
+| [mechkit/README.md](mechkit/README.md) | Python API and module architecture for `mechkit` v0.2 |
 
-## Limits
+## Origin & Verification Boundary
 
-Passing every gate means the design agrees with its inputs. It does not mean the inputs are right. Measure bought parts, test the first article, and have a qualified person inspect anything that carries mains voltage, stores serious energy or can injure someone.
+These gates were forged on two full parametric virtual prototypes — the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/p-series](https://github.com/ariobarin/p-series) — where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
 
-MIT licensed.
+**Scope.** `mechkit` ships deterministic checkers for CadQuery parametric assemblies, FDM makeability (with an extensible process-checker hook), fasteners, 1D worst-case and RSS tolerance stacks, wire/fuse and rail budgets, BOM parity, multi-pose B-Rep clashes with mandatory `expect_clash` control poses, swept 3D insertion paths, AP214 STEP round-trip + B-Rep mates, and headless VTK inspection sheets. It does not ship FEA, thermal solvers, PCB DRC, or CNC toolpath verification.
+
+**Status: `SOFTWARE-VERIFIED — READY FOR PROTOTYPE BUILD`.** Software gates catch every defect encoded in geometry and specs before you cut aluminum or wait 14 hours for a print. Calipers and first-article measurement close the rest.
+
+MIT License — see [LICENSE](LICENSE).

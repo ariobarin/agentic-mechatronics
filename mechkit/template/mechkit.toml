@@ -1,0 +1,70 @@
+# The design contract of this project. mechkit gate reads it; every number may also be a reference
+# such as "screw_m3x10.length_mm" (specs.json) or "params.lid_mm" (the table below).
+
+[project]
+name = "Starter_Box"
+
+[params]                                        # what you decide; what you buy is in specs.json
+base_mm = 20.0
+lid_mm = 3.0
+cavity_mm = { value = 14.0, tol_mm = 0.2 }
+hole_depth_mm = 10.0
+
+[assembly]                                      # needs CadQuery, the [cad] extra of mechkit
+module = "assembly.py"
+groups = "groups"
+mates = "MATES"
+
+[[assembly.steps]]                              # in build order; insertion_vector points to where the part comes from
+part_label = "Base"
+parts = ["base"]
+insertion_vector = [0, 0, 50]
+
+[[assembly.steps]]
+part_label = "Lid"
+parts = ["lid"]
+insertion_vector = [0, 0, 40]
+
+[[assembly.steps]]
+part_label = "Screws"
+parts = ["screw_1", "screw_2"]
+insertion_vector = [0, 0, 30]
+
+[[fastener]]
+id = "lid"
+screw_mm = "screw_m3x10.length_mm"
+clamped_mm = "params.lid_mm"
+hole_mm = "params.hole_depth_mm"
+min_engage_mm = 6.0
+
+[[tolerance]]
+id = "board_headroom"
+target_mm = [0.5, 3.5]
+contributors = [
+    { name = "cavity", spec = "params.cavity_mm", sign = 1 },
+    { name = "board", spec = "board.height_mm", sign = -1 },
+]
+
+# [[wire]]
+# id = "supply"
+# load_a = 1.0
+# fuse_a = 2.0
+# wire_rated_a = 3.0
+
+[bom]
+file = "bom.csv"
+
+[clashes]
+pose = [
+    { tag = "installed" },
+    # Wrong on purpose. If this pose comes back clean, the check is blind and the gate fails.
+    { tag = "CONTROL lid 1 mm too low", args = { lid_drop_mm = 1.0 }, expect_clash = true },
+]
+
+# Once you export STL files, turn these on: old exports and unprintable parts then fail the gate.
+# [freshness]
+# sources = ["assembly.py", "mechkit.toml", "specs.json"]
+# artifacts = ["exports/stl/*.stl"]
+#
+# [dfm]
+# stl = "exports/stl"

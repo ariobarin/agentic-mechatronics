@@ -5,8 +5,8 @@
     check_build_sequence(steps)                         the same for every step of a build, against what is already there
     parallel_pose_clash_check(module, poses, intended)  exact solid overlap of every pair of parts in every pose
 
-Nothing here knows what the product is. Scripts that call the parallel functions need the usual
-``if __name__ == "__main__":`` guard, because Windows starts worker processes by importing the main script.
+Scripts that call the parallel functions need the usual ``if __name__ == "__main__":`` guard, because Windows starts worker
+processes by importing the main script.
 """
 
 from __future__ import annotations
@@ -34,6 +34,27 @@ VOL_TOL = 0.02                      # mm3: overlap below this is boolean noise, 
 
 def _workers(n: int | None, jobs: int) -> int:
     return max(1, min(n or os.cpu_count() or 2, jobs, 61))          # 61 = Windows limit of ProcessPoolExecutor
+
+
+def _run(fn, jobs: Sequence[tuple], max_workers: int | None, worth_s: float = 15.0) -> tuple[list, int]:
+    """[fn(*job) for job in jobs] and the number of processes used.
+
+    A worker process first has to import the CAD kernel, which takes seconds. So max_workers=None works through the jobs here
+    and starts a pool only once the pace so far says that more than worth_s of work is left. A number is taken as it is.
+    """
+    t0, out = time.perf_counter(), []
+    n = _workers(max_workers, len(jobs) or 1)
+    while len(out) < len(jobs):
+        spent, left = time.perf_counter() - t0, len(jobs) - len(out)
+        if n > 1 and left > 1 and (max_workers is not None or (spent > 2.0 and spent / len(out) * left > worth_s)):
+            break
+        out.append(fn(*jobs[len(out)]))
+    left = jobs[len(out):]
+    if not left:
+        return out, 1
+    n = min(n, len(left))
+    with ProcessPoolExecutor(n) as pool:
+        return out + [f.result() for f in [pool.submit(fn, *job) for job in left]], n
 
 
 def _resolve(spec: str):
@@ -68,7 +89,7 @@ def _dfm_job(checker: str, path: str, profile, review) -> dict:
 
 def parallel_dfm_check(stl_dir: str | Path | Sequence[str | Path], max_workers: int | None = None, *, profile=None,
                        load_reviews: dict | None = None, out_json: str | Path | None = None, verbose: bool = False,
-                       checker: str = "mechkit._fdm:check_stl") -> dict:
+                       checker: str = "mechkit.dfm_fdm:check_stl") -> dict:
     """Check every STL (as oriented in the file) for makeability, one part per CPU core.
 
     stl_dir        folder with *.stl, or a list of files
@@ -85,7 +106,7 @@ def parallel_dfm_check(stl_dir: str | Path | Sequence[str | Path], max_workers: 
     if not files:
         raise FileNotFoundError(f"no STL files in {stl_dir}")
     if profile is None:
-        from ._fdm import FdmProfile
+        from .profiles import FdmProfile
         profile = FdmProfile()
     cost = {f: _stl_cost(f) for f in files}
     order = sorted(files, key=lambda f: -cost[f])
@@ -99,8 +120,8 @@ def parallel_dfm_check(stl_dir: str | Path | Sequence[str | Path], max_workers: 
         if verbose:
             print(f"{r['verdict']:4} {f.stem:32} {r['check_s']:5.2f} s  {'; '.join(r['fail'] + r['warn'])}", flush=True)
 
-    if checker.startswith("mechkit._fdm:"):
-        from ._fdm import warm_up
+    if checker.startswith("mechkit.dfm_fdm:"):
+        from .dfm_fdm import warm_up
         warm_up()
     if n == 1:
         for f in order:
@@ -216,8 +237,10 @@ def _write_shape(shape, path: Path) -> None:
     """Save once, also when several workers save the same shape at the same moment."""
     if path.exists():
         return
+    from OCP.BinTools import BinTools
     tmp = path.with_suffix(f".{os.getpid()}")
-    shape.exportBin(str(tmp))
+    if not BinTools.Write_s(shape.wrapped, str(tmp)):
+        raise RuntimeError(f"OpenCASCADE could not write {tmp}")
     for wait in (0.02, 0.05, 0.1, 0.3, 1.0, None):
         try:
             os.replace(tmp, path)
@@ -233,7 +256,12 @@ def _write_shape(shape, path: Path) -> None:
 @lru_cache(maxsize=512)
 def _read_shape(path: str):
     import cadquery as cq
-    return cq.Shape.importBin(path)
+    from OCP.BinTools import BinTools
+    from OCP.TopoDS import TopoDS_Shape
+    s = TopoDS_Shape()
+    if not BinTools.Read_s(s, path) or s.IsNull():
+        raise RuntimeError(f"OpenCASCADE could not read {path}")
+    return cq.Shape.cast(s)
 
 
 # =============================================================================
@@ -394,6 +422,14 @@ def moves_of(step: dict) -> list[dict]:
     return step["moves"] if "moves" in step else [step]
 
 
+def shape_and_color(part, default=(0.62, 0.66, 0.72)) -> tuple:
+    """A part of a step is a shape. (shape, (r, g, b)) is accepted too; only pictures need the color."""
+    if isinstance(part, (tuple, list)) and len(part) == 2 and isinstance(part[1], (tuple, list)) and len(part[1]) == 3 \
+            and all(isinstance(c, (int, float)) for c in part[1]):
+        return part[0], tuple(float(c) for c in part[1])
+    return part, default
+
+
 def route_of(move: dict) -> np.ndarray:
     """Offsets a part passes on its way out: installed (0, 0, 0), the "via" waypoints if any, the start of the flight."""
     return np.array([(0.0, 0.0, 0.0), *move.get("via", ()), move["insertion_vector"]], float)
@@ -402,9 +438,9 @@ def route_of(move: dict) -> np.ndarray:
 def check_build_sequence(steps_manifest: Sequence[dict], steps: int = 12, max_workers: int | None = None, tol_mm3: float = VOL_TOL) -> dict:
     """Run check_insertion_path for every step of a build against everything installed before it.
 
-    Takes the same manifest as assembly_video.render_piece_by_piece_video, so the animation and the proof share one source.
-    Optional per step: "allow_overlap_mm3" for modelled threads and press fits; "path_check": False for parts that do not go
-    in along a straight line (belts, cables). Those are listed as "skipped", not as passed.
+    A step is {"part_label", "parts": [shape, ...], "insertion_vector": (x, y, z)}: the vector runs from the installed position
+    to where the part comes from. Optional: "allow_overlap_mm3" for modelled threads and press fits; "path_check": False with a
+    "skip_reason" for parts that do not go in along a line (belts, cables). Those are listed as "skipped", never as passed.
 
     A step with "moves" is several motions, for example a bracket and then its screws from three sides. Each move has its own
     "parts" and "insertion_vector" (and may override the two options above) and is checked against everything before it, the
@@ -423,7 +459,9 @@ def check_build_sequence(steps_manifest: Sequence[dict], steps: int = 12, max_wo
             head = {"step_num": st.get("step_num", i + 1), "part_label": st["part_label"], "against": 0}
             subs = []
             for m, mv in enumerate(moves_of(st)):
-                shapes = [as_shape(p[0]) for p in mv["parts"]]
+                shapes = [as_shape(shape_and_color(p)[0]) for p in mv["parts"]]
+                if not shapes:
+                    raise ValueError(f"{st['part_label']}: a step without parts")
                 mine = []
                 for k, s in enumerate(shapes):
                     f = Path(tmp) / f"{i}_{m}_{k}.bin"
@@ -435,7 +473,7 @@ def check_build_sequence(steps_manifest: Sequence[dict], steps: int = 12, max_wo
                 row = {"move": mv.get("label", m + 1), "parts": len(mine), "against": 0} if "moves" in st else head
                 subs.append(row)
                 if mv.get("path_check", st.get("path_check", True)) is False:
-                    row |= {"ok": True, "status": "skipped"}
+                    row |= {"ok": True, "status": "skipped", "skip_reason": mv.get("skip_reason", st.get("skip_reason", ""))}
                 elif not lengths.all():
                     row |= {"ok": False, "status": "error", "error": "insertion_vector or a via leg is zero"}
                 else:
@@ -450,14 +488,9 @@ def check_build_sequence(steps_manifest: Sequence[dict], steps: int = 12, max_wo
             rows.append(head)
             if "moves" in st:
                 split.append((head, subs))
-        n = _workers(max_workers, len(jobs) or 1)
-        if n == 1:
-            for row, a in jobs:
-                row |= _sequence_job(*a)
-        else:
-            with ProcessPoolExecutor(n) as pool:
-                for row, f in [(row, pool.submit(_sequence_job, *a)) for row, a in jobs]:
-                    row |= f.result()
+        found, n = _run(_sequence_job, [a for _, a in jobs], max_workers)
+        for (row, _), r in zip(jobs, found):
+            row |= r
         _read_shape.cache_clear()
     for head, subs in split:                                        # a step is only as good as its worst move
         worst = next(s for s in ("error", "interferes", "trapped", "skipped", "clear") if any(r["status"] == s for r in subs))
@@ -602,7 +635,8 @@ def _pair_job(store: str, jobs: list[tuple]) -> list[tuple]:
 
 
 def parallel_pose_clash_check(pose_builder_module, pose_list: Iterable, intended_mesh_pairs: Iterable = (), max_workers: int | None = None, *,
-                              builder: str = "build_pose", placer: str | None = None, tol_mm3: float = VOL_TOL, verbose: bool = False) -> dict:
+                              builder: str = "build_pose", placer: str | None = None, expect_clash: Iterable[str] = (), tol_mm3: float = VOL_TOL,
+                              verbose: bool = False) -> dict:
     """Exact solid overlap of every pair of parts, in every pose, across CPU cores.
 
     pose_builder_module  module object, dotted name or path of a .py file. Its function `builder(**pose)` returns the parts:
@@ -615,7 +649,10 @@ def parallel_pose_clash_check(pose_builder_module, pose_list: Iterable, intended
                          once without arguments, and placer(**pose) returns {part name: cq.Location} for the parts that move. A shape
                          instead of a Location replaces the part: use that for belts and cables, which change form.
 
-    Without a placer the poses are built in parallel. A pair of parts that sits the same way relative to each other in several poses is measured
+    expect_clash         tags of control poses, which are wrong on purpose. A control pose is ok only if a clash is found in it. One that
+                         comes back clean has "control": "BLIND" and makes the result not ok: the check cannot see what it should.
+
+    Without a placer the poses are built one by one, in parallel if there is much to do. A pair of parts that sits the same way relative to each other in several poses is measured
     once. A pose that cannot be built, or a boolean that fails, is an error and makes the result not ok.
     """
     t0 = time.perf_counter()
@@ -631,26 +668,28 @@ def parallel_pose_clash_check(pose_builder_module, pose_list: Iterable, intended
     def allowed(a: str, b: str) -> float:
         return max((cap for p, q, cap in rules if (p.search(a) and q.search(b)) or (p.search(b) and q.search(a))), default=0.0)
 
-    n = max(1, min(max_workers or os.cpu_count() or 2, 61))
-    with tempfile.TemporaryDirectory(prefix="mechkit_pose_", ignore_cleanup_errors=True) as store, ProcessPoolExecutor(n) as pool:
-        built = {}
-        jobs = [pool.submit(_placed_job, spec, builder, placer, poses, store)] if placer else [pool.submit(_pose_job, spec, builder, t, p, store) for t, p in poses]
-        for f in as_completed(jobs):
-            for r in f.result():
-                built[r["tag"]] = r
-                if verbose:
-                    print(f"built {r['tag']}: {r['parts']} parts, {len(r['pairs'])} pairs to check, {r['build_s']:.1f} s", flush=True)
+    controls = set(expect_clash)
+    if controls - {t for t, _ in poses}:
+        raise ValueError(f"expect_clash names poses that do not exist: {sorted(controls - {t for t, _ in poses})}")
+    with tempfile.TemporaryDirectory(prefix="mechkit_pose_", ignore_cleanup_errors=True) as store:
+        # built poses cannot be split when parts are only moved, and one worker for all of them would gain nothing
+        jobs = [(spec, builder, placer, poses, store)] if placer else [(spec, builder, t, p, store) for t, p in poses]
+        found, n = _run(_placed_job if placer else _pose_job, jobs, 1 if placer else max_workers)
+        built = {r["tag"]: r for rows in found for r in rows}
+        if verbose:
+            for r in built.values():
+                print(f"built {r['tag']}: {r['parts']} parts, {len(r['pairs'])} pairs to check, {r['build_s']:.1f} s", flush=True)
         t_build = time.perf_counter() - t0
         todo: dict[tuple, tuple] = {}
         for t, _ in poses:
             for _a, _b, fa, fb, key in built[t]["pairs"]:
                 todo.setdefault(key, (key, fa, fb))
         work = sorted(todo.values(), key=lambda j: -sum(os.path.getsize(f"{store}/{f}.bin") for f in j[1:]))
-        batches = min(len(work), n * 12)                            # interleaved, so the big shapes spread over all batches
-        vol: dict[tuple, tuple[float, str]] = {}
-        for f in as_completed([pool.submit(_pair_job, store, work[i::batches]) for i in range(batches)]):
-            for key, v, err in f.result():
-                vol[key] = (v, err)
+        batches = min(len(work), (os.cpu_count() or 2) * 12)        # interleaved, so the big shapes spread over all batches
+        rows, m = _run(_pair_job, [(store, work[i::batches]) for i in range(batches)], max_workers)
+        n = max(n, m)
+        vol = {key: (v, err) for batch in rows for key, v, err in batch}
+        _read_shape.cache_clear()
     out = {}
     total = 0
     for t, _ in poses:
@@ -664,7 +703,8 @@ def parallel_pose_clash_check(pose_builder_module, pose_list: Iterable, intended
             elif v > tol_mm3:
                 (mesh if v <= allowed(a, b) else clash).append((a, b, round(v, 2)))
         total += len(r["pairs"])
-        out[t] = {"ok": not clash and not errors, "parts": r["parts"], "candidates": len(r["pairs"]), "clashes": sorted(clash, key=lambda c: -c[2]),
+        control = {"control": "seen" if clash else "error" if errors else "BLIND"} if t in controls else {}
+        out[t] = {"ok": not errors and bool(clash) == (t in controls), **control, "parts": r["parts"], "candidates": len(r["pairs"]), "clashes": sorted(clash, key=lambda c: -c[2]),
                   "intended": sorted(mesh, key=lambda c: -c[2]), "errors": errors, "build_s": round(r["build_s"], 2)}
         if verbose:
             print(f"{'PASS' if out[t]['ok'] else 'FAIL'} {t}: {len(clash)} clashes, {len(mesh)} intended, {len(errors)} errors", flush=True)

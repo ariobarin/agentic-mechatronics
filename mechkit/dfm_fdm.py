@@ -1,12 +1,10 @@
 """FDM process check: is one STL, as oriented, makeable by layered extrusion on a given machine?
 
-This is the process plug-in behind ``fast_verify.parallel_dfm_check``. Nothing here knows what product the part belongs
-to. The machine and the limits come from an ``FdmProfile``.
+This is the process plug-in behind ``verify.parallel_dfm_check``. The machine and the limits come from an ``FdmProfile``.
 
-The measurements are those of the reference checker (facets + raster slices). The slow whole-image distance
-transforms are replaced with sparse numba kernels that give the SAME pixels: a distance threshold on a pixel grid
-only depends on the integer d^2 = dx^2 + dy^2, so stamping a disc from every boundary pixel is exact, not an
-approximation. ``test_kit.py`` checks the measurements against shapes with known answers.
+The part is measured on its facets and on raster slices. Distance thresholds on the pixel grid depend only on the integer
+d^2 = dx^2 + dy^2, so stamping a disc from every boundary pixel gives exactly the pixels a full distance transform would
+give, at a fraction of the cost. ``tests/test_cad.py`` checks the measurements against shapes with known answers.
 
     FACETS  exact triangle areas: bed contact, faces steeper than the overhang limit, grouped into patches
     SLICES  material that is not over the layer below is an island (mid-air start), a bridge or a cantilever;
@@ -16,7 +14,6 @@ approximation. ``test_kit.py`` checks the measurements against shapes with known
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -26,47 +23,10 @@ from scipy import ndimage as ndi
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from .profiles import FdmProfile
+
 EIGHT = np.ones((3, 3), bool)
 RANK = {"OK": 0, "WARN": 1, "FAIL": 2}
-
-
-@dataclass(frozen=True)
-class FdmProfile:
-    """Machine envelope, process settings and verdict limits. Lengths in mm, areas in mm2, stresses in MPa."""
-    name: str = "FDM 256"
-    build_volume: tuple[float, float, float] = (256.0, 256.0, 256.0)
-    keepout: tuple[float, float] | None = None      # x, y size of a blocked plate corner at the origin
-    brim: float = 5.0
-    layer: float = 0.20
-    contact_z: float = 0.15
-    overhang_z: float = 0.40
-    overhang_deg: float = 45.0
-    overhang_tol: float = 5e-3                      # on the cosine: cones drawn at exactly the limit tessellate shallower
-    thin: float = 1.6                               # walls thinner than this are reported
-    thin_hard: float = 0.8                          # below this there is no real wall
-    skin: float = 0.8
-    skin_warn: float = 20.0
-    island_fail: float = 0.5
-    cant_fail_reach: float = 3.0
-    cant_fail_area: float = 10.0
-    cant_warn_reach: float = 1.0
-    cant_warn_area: float = 1.5
-    patch_warn: float = 150.0
-    ledge: float = 2.0
-    bridge_fail: float = 25.0
-    bridge_warn: float = 10.0
-    bridge_min_area: float = 3.0
-    hole_max: float = 26.0
-    contact_warn: float = 0.25
-    slender_warn: float = 5.0
-    strength_z: float = 20.0                        # short term, across layers
-    creep: float = 10.0
-    kt: float = 2.5
-    fos_peak: float = 3.0
-    fos_creep: float = 1.38
-
-    def as_dict(self) -> dict:
-        return asdict(self)
 
 
 # =============================================================================
@@ -695,7 +655,7 @@ def check_mesh(m: trimesh.Trimesh, name: str, prof: FdmProfile = FdmProfile(), r
     sl, s = slice_metrics(m, prof)
     sig = signature(m)
     r = {"stl": name, "signature": sig, "watertight": bool(m.is_watertight), "bodies": int(m.body_count),
-         "volume_cm3": round(m.volume / 1e3, 2), "bed_fit": bed_fit(m, prof),
+         "volume_cm3": round(m.volume / 1e3, 2), "volume_mm3": round(float(m.volume), 3), "bed_fit": bed_fit(m, prof),
          "contact": {"area_mm2": round(contact, 1), "footprint_mm2": round(foot, 1), "ratio": round(contact / foot, 3),
                      "slenderness": round(float(m.extents[2]) / max(sl["first_layer"].get("hull_min_width_mm", 0.1), 0.1), 2)},
          "overhang": {"total_mm2": round(sum(p["area_mm2"] for p in pat), 1), "patches": len(pat),

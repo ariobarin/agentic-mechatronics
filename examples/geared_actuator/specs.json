@@ -1,0 +1,41 @@
+{
+  "bearing_608": {
+    "mpn": "608-2RS",
+    "note": "Tolerances are one-sided in the standard; they are stored here as the middle of the zone +/- half its width.",
+    "od_mm": {"value": 21.9955, "tol_mm": 0.0045, "source": "ISO 492 Normal class, D 18-30: 22 +0/-0.009", "status": "datasheet"},
+    "bore_mm": {"value": 7.996, "tol_mm": 0.004, "source": "ISO 492 Normal class, d 2.5-10: 8 +0/-0.008", "status": "datasheet"},
+    "width_mm": {"value": 6.94, "tol_mm": 0.06, "source": "ISO 492 Normal class, d 2.5-10: 7 +0/-0.120", "status": "datasheet"}
+  },
+  "motor": {
+    "mpn": "EXAMPLE-NEMA17-48",
+    "note": "A stand-in for the NEMA 17 you buy. Replace every value with the drawing of the real motor.",
+    "frame_mm": {"value": 42.3, "source": "example vendor drawing", "status": "datasheet"},
+    "body_length_mm": {"value": 48.0, "source": "example vendor drawing", "status": "datasheet"},
+    "bolt_pitch_mm": {"value": 31.0, "source": "example vendor drawing", "status": "datasheet"},
+    "boss_d_mm": {"value": 22.0, "source": "example vendor drawing", "status": "datasheet"},
+    "boss_height_mm": {"value": 2.0, "source": "example vendor drawing", "status": "datasheet"},
+    "shaft_d_mm": {"value": 5.0, "source": "example vendor drawing", "status": "datasheet"},
+    "shaft_length_mm": {"value": 24.0, "source": "example vendor drawing", "status": "datasheet"},
+    "screw_hole_depth_mm": {
+      "value": 4.5, "source": "seller listing, no drawing", "status": "measure-before-print",
+      "note": "Clones vary. Turn an M3 screw in by hand and measure how far it goes before you fit the M3x8 screws."
+    }
+  },
+  "screw_m3x8": {
+    "mpn": "ISO 4762 M3x8",
+    "thread_d_mm": {"value": 3.0, "source": "ISO 4762", "status": "datasheet"},
+    "length_mm": {"value": 8.0, "source": "ISO 4762", "status": "datasheet"},
+    "head_d_mm": {"value": 5.5, "source": "ISO 4762", "status": "datasheet"},
+    "head_h_mm": {"value": 3.0, "source": "ISO 4762", "status": "datasheet"}
+  },
+  "insert_m3": {
+    "mpn": "EXAMPLE-M3x5-HEATSET",
+    "length_mm": {"value": 5.0, "source": "example vendor drawing", "status": "datasheet"},
+    "hole_d_mm": {"value": 4.0, "source": "example vendor drawing", "status": "datasheet"}
+  },
+  "wire_22awg": {
+    "mpn": "UL1007 22 AWG",
+    "rated_a": {"value": 3.0, "source": "project limit for a bundled 22 AWG wire", "status": "datasheet"},
+    "ohm_per_m": {"value": 0.053, "source": "copper, 0.326 mm2 at 20 C", "status": "datasheet"}
+  }
+}

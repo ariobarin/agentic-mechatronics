@@ -1,0 +1,189 @@
+# A geared actuator: NEMA 17 motor, 15T pinion, 37T printed wheel, shaft in two 608 bearings, two-piece printed housing.
+#
+#   python assembly.py      after a change of the design: writes exports/stl
+#   mechkit gate            exit 0 = every P0 rule holds
+#   mechkit inspect         pictures in out/inspect
+#   mechkit release         STEP, mates, tree and dossier in out/release
+
+[project]
+name = "Geared_Actuator"
+
+# What we decide. What we buy is in specs.json. assembly.py and the rules below read both.
+[params]
+gear_module = 1.0
+wheel_teeth = 37
+pinion_teeth = 15
+floor_mm = 8.5
+bearing_seat_d_mm = { value = 22.12, tol_mm = 0.10, note = "printed hole, after a test print" }
+bearing_ledge_mm = 1.5
+seat_to_rim_mm = { value = 28.5, tol_mm = 0.15 }                # seat of the lower bearing up to the cover
+cover_pocket_mm = { value = 1.5, tol_mm = 0.10 }                # bearing seat above the lower face of the cover
+cover_plate_mm = 3.0
+shaft_d_mm = { value = 7.9925, tol_mm = 0.0075, note = "h7" }
+shoulder_mm = { value = 2.0, tol_mm = 0.05 }
+hub_mm = { value = 13.5, tol_mm = 0.10 }
+motor_clamp_mm = 4.0                                            # housing floor left under a motor screw head
+counterbore_d_mm = 6.5
+insert_hole_depth_mm = 8.0
+motor_current_a = 1.5                                           # limit set in the driver firmware
+dust_lip_mm = 0.0                                               # inward lip under the rim; break_demo.py shows why it is 0
+
+[assembly]
+module = "assembly.py"
+groups = "groups"                                               # nested subassemblies: (name, shape, rgb, metadata)
+mates = "MATES"
+
+# Build order. insertion_vector points from the installed position to where the part comes from.
+[[assembly.steps]]
+part_label = "Housing"
+parts = ["housing"]
+insertion_vector = [0, 0, 80]
+
+[[assembly.steps]]
+part_label = "Heat-set inserts"
+parts = ["insert_1", "insert_2", "insert_3", "insert_4"]
+insertion_vector = [0, 0, 30]
+callout = "Press in with a soldering iron until flush"
+
+[[assembly.steps]]
+part_label = "Lower bearing"
+parts = ["bearing_lower"]
+insertion_vector = [0, 0, 60]
+
+[[assembly.steps]]
+part_label = "Motor with pinion"
+parts = ["motor", "pinion_15t"]
+insertion_vector = [0, 0, -90]
+callout = "From below; the pinion passes the floor"
+
+[[assembly.steps]]
+part_label = "Motor screws"
+parts = ["motor_screw_1", "motor_screw_2", "motor_screw_3", "motor_screw_4"]
+insertion_vector = [0, 0, 60]
+callout = "4x M3x8 from inside, before the wheel covers them"
+
+[[assembly.steps]]
+part_label = "Output shaft"
+parts = ["output_shaft"]
+insertion_vector = [0, 0, 70]
+
+[[assembly.steps]]
+part_label = "Wheel 37T"
+parts = ["wheel_37t"]
+insertion_vector = [0, 0, 60]
+callout = "Over the flat, down to the shoulder"
+
+[[assembly.steps]]
+part_label = "Cover with upper bearing"
+parts = ["cover", "bearing_upper"]
+insertion_vector = [0, 0, 60]
+
+[[assembly.steps]]
+part_label = "Cover screws"
+parts = ["cover_screw_1", "cover_screw_2", "cover_screw_3", "cover_screw_4"]
+insertion_vector = [0, 0, 30]
+
+[[assembly.steps]]
+part_label = "Motor cable"
+parts = ["motor_cable"]
+insertion_vector = [-60, 0, 0]
+path_check = false
+skip_reason = "flexible, routed by hand"
+
+[freshness]
+sources = ["assembly.py", "mechkit.toml", "specs.json"]
+artifacts = ["exports/stl/housing.stl", "exports/stl/cover.stl", "exports/stl/wheel_37t.stl"]
+rebuild = "python assembly.py"
+
+[[fastener]]
+id = "motor"
+screw_mm = "screw_m3x8.length_mm"
+clamped_mm = "params.motor_clamp_mm"
+hole_mm = "motor.screw_hole_depth_mm"
+min_engage_mm = 3.0                                             # 1 d in the steel or aluminium front flange
+head_d_mm = "screw_m3x8.head_d_mm"
+corridor_d_mm = "params.counterbore_d_mm"
+
+[[fastener]]
+id = "cover"
+screw_mm = "screw_m3x8.length_mm"
+clamped_mm = "params.cover_plate_mm"
+hole_mm = "params.insert_hole_depth_mm"
+min_engage_mm = 4.5                                             # 1.5 d in a brass insert
+
+[[tolerance]]
+id = "bearing_seat"
+note = "diametral clearance of a 608 in its printed seat: slides in by hand, does not rattle"
+target_mm = [0.0, 0.25]
+contributors = [
+    { name = "printed seat", spec = "params.bearing_seat_d_mm", sign = 1 },
+    { name = "608 outer ring", spec = "bearing_608.od_mm", sign = -1 },
+]
+
+[[tolerance]]
+id = "axial_play"
+note = "the cover must never clamp the bearings"
+target_mm = [0.05, 1.20]
+contributors = [
+    { name = "housing seat to rim", spec = "params.seat_to_rim_mm", sign = 1 },
+    { name = "cover pocket", spec = "params.cover_pocket_mm", sign = 1 },
+    { name = "lower bearing", spec = "bearing_608.width_mm", sign = -1 },
+    { name = "shaft shoulder", spec = "params.shoulder_mm", sign = -1 },
+    { name = "wheel hub", spec = "params.hub_mm", sign = -1 },
+    { name = "upper bearing", spec = "bearing_608.width_mm", sign = -1 },
+]
+
+[[wire]]
+id = "motor_wire"
+load_a = "params.motor_current_a"
+fuse_a = 2.0
+wire_rated_a = "wire_22awg.rated_a"
+length_m = 1.0
+ohm_per_m = "wire_22awg.ohm_per_m"
+max_vdrop_v = 0.5
+
+[[rail]]
+id = "rail_24v"
+loads = [{ name = "motor driver", a = "params.motor_current_a" }, { name = "controller", a = 0.2 }]
+supply_rated_a = 2.5
+
+[bom]
+file = "bom.csv"
+non_cad = ["FUSE-2A"]
+
+[dfm]
+stl = "exports/stl"
+
+[dfm.profile]
+name = "Desktop FDM 220"
+build_volume = [220, 220, 220]
+
+[clashes]
+placer = "place"                                                # moves the parts instead of rebuilding them for every pose
+intended = [["pinion_15t", "wheel_37t", 0.5]]                   # meshing teeth may touch, up to 0.5 mm3
+pose = [
+    { tag = "crank 0", args = { crank_deg = 0 } },
+    { tag = "crank 2.5", args = { crank_deg = 2.5 } },
+    { tag = "crank 5", args = { crank_deg = 5 } },
+    { tag = "crank 7.5", args = { crank_deg = 7.5 } },
+    { tag = "crank 180", args = { crank_deg = 180 } },
+    # The control case: wrong on purpose. If the checker calls this one clean, the checker is blind and the gate fails.
+    { tag = "CONTROL cover 2 mm too low", args = { cover_drop_mm = 2.0 }, expect_clash = true },
+]
+
+[inspect]
+section_x = 0.0                                                 # through the output shaft and both bearings
+section_y = 0.0                                                 # through both gear axes
+section_z = 16.0                                                # through the gear mesh
+
+[video]
+title = "Geared actuator"
+subtitle = "Piece by piece, in build order"
+
+[video.camera."Motor screws"]
+azimuth = -60
+elevation = 55
+view_radius = 45
+
+[release]
+not_verified = ["Tooth strength and wear of the printed wheel: no torque rating is claimed"]

@@ -22,7 +22,7 @@ from typing import Any, Iterator
 import cadquery as cq
 import numpy as np
 
-from .fast_verify import as_shape
+from .verify import as_shape
 
 # mate type -> fields it needs besides "type" and "parts"
 MATE_FIELDS = {"coincident": (), "concentric": (), "distance": ("value_mm",), "slider": ("axis",), "revolute": ("axis",),

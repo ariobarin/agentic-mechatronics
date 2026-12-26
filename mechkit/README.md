@@ -1,67 +1,154 @@
-# mechkit
+# `mechkit` v0.2 — Architecture & Python API
 
-Verification and presentation engine for mechanical assemblies: robot arm, actuator, drone, mouse or mill. The three engines know no product and no machine by name. Machines are data in `profiles.py`; process checks are plug-ins (`_fdm.py` is the one for layered extrusion).
+`mechkit` is a modular hardware gate runner and verification library for parametric CadQuery assemblies.
 
-Install from the repository root with `pip install -e .`. The video part also needs `ffmpeg` and `ffprobe` on PATH.
+- **Pure-Python core** (`pip install -e .`): `cli`, `contract`, `findings`, `lint`, `profiles`, and `gates` (for `contract`, `lint`, and JSON `bom`) depend only on the Python 3.11+ standard library.
+- **CAD & visual extra** (`pip install -e ".[cad]"`): adds CadQuery (`>=2.6`), NumPy, SciPy, Trimesh, Numba, VTK, and Pillow for `dfm_fdm`, `verify`, `step_tree`, `inspect`, and `release`.
+- **Optional video extra** (`pip install -e ".[video]"` + `ffmpeg`/`ffprobe` on PATH): enables `mechkit video`.
 
+Imports at the package root are lazy (`mechkit/__init__.py` uses `__getattr__`), so `import mechkit` never loads CadQuery or VTK until you access a CAD symbol.
+
+Do **not** install via `pip install mechkit` (that PyPI name belongs to an unrelated package). Install from a clone of this repository:
+
+```bash
+pip install -e .          # pure-Python core
+pip install -e ".[cad]"   # full CAD + inspection stack
+pip install -e ".[dev]"   # adds pytest
 ```
-python mechkit/test_kit.py                 # full self-test, writes mechkit/test_output/
-python mechkit/test_kit.py step path       # sections: step, dfm, path, pose, video
+
+Run tests:
+
+```bash
+pytest -m "not slow"      # fast core unit tests (55 tests, pure Python)
+pytest                    # full suite including CAD kernel & video tests
 ```
 
-Scripts that use the parallel functions need `if __name__ == "__main__":`. Windows starts workers by importing the main script.
+> **Windows multiprocessing note:** scripts calling `parallel_dfm_check`, `parallel_pose_clash_check`, or `check_build_sequence` directly must wrap execution in `if __name__ == "__main__":`.
 
-## 1. Nested STEP with colors and mates
+---
+
+## Module Map
+
+| Module | Layer / Role | Dependencies |
+|---|---|---|
+| [`cli.py`](cli.py) | `mechkit` CLI (`init`, `gate`, `inspect`, `release`, `video`) and `--json` stdout isolation | stdlib (+ lazy CAD) |
+| [`contract.py`](contract.py) | Strict loader/validator for `mechkit.toml` and `specs.json`, reference lookup, freshness, hold points | stdlib |
+| [`findings.py`](findings.py) | `Finding` dataclass (`id`, `gate`, `severity`, `ok`, `evidence`, `detail`) and `broken()` helper | stdlib |
+| [`lint.py`](lint.py) | Deterministic rules: `check_fastener`, `check_tolerance`, `check_wire`, `check_rail`, `check_bom`, `run_lint` | stdlib |
+| [`profiles.py`](profiles.py) | `FdmProfile` machine/process limits and `profile_from_config()` | stdlib |
+| [`gates.py`](gates.py) | `Project` loader and the seven gate runners (`contract`, `lint`, `bom`, `dfm`, `clashes`, `sequence`, `step`) + `run_gates()` | stdlib (+ lazy CAD) |
+| [`release.py`](release.py) | Atomic `release()` staging, input SHA-256 hashing, and `VERIFICATION_DOSSIER.md` generation | stdlib (+ `gates`) |
+| [`dfm_fdm.py`](dfm_fdm.py) | Facet + Numba raster-slice FDM makeability checker (`check_stl`, `check_mesh`) | `[cad]` |
+| [`verify.py`](verify.py) | `parallel_dfm_check`, `check_insertion_path`, `check_build_sequence`, `parallel_pose_clash_check`, `common_volume` | `[cad]` |
+| [`step_tree.py`](step_tree.py) | Hierarchical AP214 STEP export (`export_hierarchical_step`), `STEPCAFControl_Reader` round-trip (`read_step_tree`, `verify_step_tree`), and B-Rep mate measurement | `[cad]` |
+| [`inspect.py`](inspect.py) | Headless off-screen VTK + Pillow sheet renderer (`render_inspection`: ortho 6-view, exploded, X/Y/Z sections) | `[cad]` |
+| [`video.py`](video.py) | Piece-by-piece assembly MP4 renderer (`render_piece_by_piece_video`, `make_contact_sheet`) | `[cad]` + `ffmpeg` |
+| `_rays.py`, `_scene.py` | Internal ray-scan sweep accelerator and shared VTK/Pillow tessellation helpers | `[cad]` |
+| `template/` | Project template copied by `mechkit init` | data |
+
+---
+
+## Python API Quick Reference
+
+### 1. Contract & Pure-Python Lint
 
 ```python
-from mechkit import export_hierarchical_step
+from mechkit import load_contract, check_fastener, check_tolerance, check_wire, check_rail, check_bom
 
-groups = {"01_Frame": {"01a_Plates": [("base_plate", shape, (0.7, 0.7, 0.8), {"source": "MAKE", "process": "CNC"})]},
-          "02_Drive": [("motor", shape2, (0.1, 0.1, 0.1), {"source": "BUY", "vendor": "...", "price": 14.90})]}
-r = export_hierarchical_step("Actuator", groups, "out/actuator.step", mates=[
-    {"type": "concentric", "parts": ["motor", "base_plate"]}])
+c = load_contract("examples/geared_actuator")
+floor = c.value("params.floor_mm")
+od = c.value("bearing_608.od_mm")
+holds = c.hold_points()
+
+findings = check_fastener("motor", screw_mm=8.0, clamped_mm=4.0, hole_mm=4.5, min_engage_mm=3.0)
+stack = check_tolerance("seat", [("seat", 22.12, 0.10, 1), ("608", 21.9955, 0.0045, -1)], [0.0, 0.25], mode="worst-case")
+wire = check_wire("motor", load_a=1.5, fuse_a=2.0, wire_rated_a=3.0, length_m=1.0, ohm_per_m=0.053, max_vdrop_v=0.5)
+rail = check_rail("24v", [("motor", 1.5), ("ctrl", 0.2)], supply_rated_a=2.5, derate=0.8)
+bom = check_bom({"BRG-608": 2}, {"BRG-608": 2}, non_cad=["FUSE-2A"])
 ```
 
-- Names must be unique in the whole tree, because mates refer to them.
-- The file is read back with `STEPCAFControl_Reader`. Labels, nesting, colors, solid count, volume and position of every part must match, or the call raises.
-- `mates_and_joints.json` and `ASSEMBLY_TREE.md` go next to the STEP file (`sidecar_dir` puts them elsewhere; use it when two STEP files share a folder).
-- STEP cannot carry mates, so SolidWorks and Fusion do not import them. The JSON is a catalog for people and scripts.
-- Mate types: `coincident`, `concentric`, `distance` (`value_mm`), `slider` (`axis`), `revolute` (`axis`), `gear_ratio` (`ratio`), `belt_tangent`. The first three and `revolute` are measured on the solids; see `mates_not_found_in_geometry` in the result.
-
-## 2. Verification
+### 2. Running Gates Programmatically
 
 ```python
-from mechkit import parallel_dfm_check, check_insertion_path, check_build_sequence, parallel_pose_clash_check
-from mechkit.profiles import FDM
+from mechkit.gates import run_gates
+from mechkit.release import release
 
-parallel_dfm_check("exports/stl", profile=FDM["generic_256"], load_reviews=None, out_json="dfm.json")["summary"]
+report, project = run_gates("examples/geared_actuator", only=["contract", "lint"])
+assert report["ok"] and report["p0"] == 0
 
-check_insertion_path(gear, housing, axis_vec=(0, 1, 0), travel_mm=60)     # status: clear | trapped | interferes
-
-parallel_pose_clash_check("cad/machine.py", [("home", {"x": 0}), ("far", {"x": 180})],
-                          [(r"^pinion", r"^wheel", 1.0)], builder="build_pose", placer="place_pose")
+report, outcome = release("examples/geared_actuator")  # writes out/release/ only if all 7 gates pass
 ```
 
-- **DFM.** STLs are judged as oriented in the file. `load_reviews` takes hand reviews of load direction, tied to the geometry by a signature. Results of an FEA are not read: put them into the review's `status` first.
-- **Insertion.** The part is in its installed position and `axis_vec` points out. Besides the even steps, a ray scan of the whole travel finds thin lips between them; the exact boolean decides. "Trapped" is for that one direction only, so try other axes before you change a design.
-- **Build sequence.** `check_build_sequence(steps)` takes the video manifest and checks each step against everything installed before it. `"path_check": False` marks belts and cables as skipped, not as passed. `"allow_overlap_mm3"` is for modelled threads and press fits.
-- **Poses.** Without `placer`, `builder(**pose)` rebuilds the model for every pose, and that is usually most of the time. With `placer`, the parts are built once and `placer(**pose)` returns `{name: cq.Location}` for those that move, or a new shape for those that change form.
-- An unreadable STL, a pose that cannot be built, a part without volume and a failed boolean all count as failures.
-
-## 3. Assembly video
+### 3. Geometry Verification (`[cad]`)
 
 ```python
-from mechkit import render_piece_by_piece_video
+from mechkit import (
+    FdmProfile,
+    parallel_dfm_check,
+    check_insertion_path,
+    check_build_sequence,
+    parallel_pose_clash_check,
+)
 
-steps = [{"step_num": 1, "group_name": "02 Drive", "part_label": "Motor", "qty": 1, "source_type": "BUY", "vendor": "...", "price": 14.90,
-          "callout": "4× M3×8 into the plate", "insertion_vector": (0, -90, 0), "camera_azimuth": -65, "camera_elevation": 20,
-          "parts": [(shape, (0.1, 0.1, 0.1))]}]
-render_piece_by_piece_video(steps, "out/build.mp4", "Actuator", "Piece by piece", path_results=check_build_sequence(steps))
+# FDM makeability (swap `checker="pkg.mod:fn"` to plug in another process)
+dfm = parallel_dfm_check("examples/geared_actuator/exports/stl", profile=FdmProfile(build_volume=(220, 220, 220)))
+
+# Single-part swept insertion path (axis_vec points outward from installed position)
+path = check_insertion_path(gear_shape, housing_shape, axis_vec=(0, 0, 1), travel_mm=60.0)
+# path["status"] in {"clear", "trapped", "interferes"}
+
+# Full build-order sweep (supports `via` bent paths, `moves`, `allow_overlap_mm3`, and `path_check=False`)
+seq = check_build_sequence(steps_manifest)
+
+# Multi-pose exact B-Rep clashes with mandatory control pose
+clashes = parallel_pose_clash_check(
+    "examples/geared_actuator/assembly.py",
+    [("crank 0", {"crank_deg": 0}), ("CONTROL", {"cover_drop_mm": 2.0})],
+    intended_mesh_pairs=[("pinion_15t", "wheel_37t", 0.5)],
+    builder="groups",
+    placer="place",
+    expect_clash=["CONTROL"],
+)
 ```
 
-- `MAKE` steps take `process`, `tags` and `dfm` (a verdict, or the part's result from `parallel_dfm_check`). `PRINT` and `ORDER` are accepted and show as `3D PRINT` and `ORDER`. `badge` replaces the composed text.
-- The card never claims a check that was not passed in: without `dfm` it reads `DFM NOT CHECKED`.
-- `insertion_vector` runs from the installed position to the start of the flight. One step moves as one body, unless it has `moves`.
-- `view_radius` (mm) makes a step a close-up on its own parts, for small parts in a big machine.
-- `via` bends the way in: `[(0, 0, 8)]` with `insertion_vector` `(120, 0, 8)` lifts a spool 8 mm and then pulls it off its mandrel. The points are offsets from the installed position, in outward order. Every leg is checked, and the film follows the same line.
-- `moves` replaces `parts` when a step is several motions, such as a bracket and then its screws from three sides: `[{"insertion_vector": ..., "parts": [...]}, ...]`. They fly one after the other, and `check_build_sequence` checks each one against everything before it. The step's own `insertion_vector` then only frames the camera.
+### 4. Hierarchical AP214 STEP & Mates (`[cad]`)
+
+```python
+from mechkit import export_hierarchical_step, read_step_tree, verify_step_tree
+
+groups = {
+    "01_Housing": [("housing", housing_shape, (0.72, 0.75, 0.79), {"source": "MAKE", "process": "FDM", "bom": "HOUSING"})],
+    "02_Drive": [("motor", motor_shape, (0.16, 0.18, 0.21), {"source": "BUY", "bom": "MOTOR"})],
+}
+res = export_hierarchical_step(
+    "Actuator",
+    groups,
+    "out/actuator.step",
+    mates=[{"type": "coincident", "parts": ["housing", "motor"]}],
+)
+```
+
+Part names must be unique across the entire tree. By default `verify=True` reads the STEP back through OpenCASCADE `STEPCAFControl_Reader` and raises if hierarchy, names, colors, solid counts, volumes, or centers of mass diverge. Sidecar files `ASSEMBLY_TREE.md` and `mates_and_joints.json` are written next to the STEP file (or into `sidecar_dir`).
+
+### 5. Visual Inspection & Assembly Video (`[cad]`)
+
+```python
+from mechkit import render_inspection, render_piece_by_piece_video
+
+sheets = render_inspection(
+    parts={"housing": (housing_shape, (0.72, 0.75, 0.79))},
+    out_dir="out/inspect",
+    title="Actuator",
+    steps=steps_manifest,               # enables exploded.png
+    sections={"x": 0.0, "y": 0.0, "z": 16.0},
+)
+
+# Optional: requires ffmpeg and ffprobe on PATH
+film = render_piece_by_piece_video(
+    steps_manifest,
+    "out/video/actuator.mp4",
+    title="Actuator",
+    subtitle="Piece by piece",
+    path_results=seq,
+)
+```

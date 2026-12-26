@@ -1,0 +1,12 @@
+item,qty,source,description,mpn
+HOUSING,1,MAKE,Housing printed in PETG,
+COVER,1,MAKE,Cover printed in PETG,
+WHEEL-37T,1,MAKE,Output wheel 37T module 1 printed in PA-CF,
+OUTPUT-SHAFT,1,MAKE,Turned steel shaft 8 mm with shoulder and flat,
+PINION-15T,1,BUY,Brass pinion 15T module 1 bore 5 mm,EXAMPLE-M1-15T
+MOTOR,1,BUY,NEMA 17 stepper with 24 mm shaft,EXAMPLE-NEMA17-48
+BRG-608,2,BUY,Ball bearing 8 x 22 x 7,608-2RS
+SCR-M3X8,8,BUY,Socket head cap screw M3x8,ISO 4762 M3x8
+INSERT-M3,4,BUY,Heat-set insert M3 x 5,EXAMPLE-M3x5-HEATSET
+CABLE-MOTOR,1,BUY,Motor cable 1 m 22 AWG,
+FUSE-2A,1,BUY,Blade fuse 2 A,

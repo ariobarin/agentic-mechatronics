@@ -7,12 +7,12 @@ One step of the manifest:
      "source_type": "BUY",                      MAKE or BUY (PRINT and ORDER are accepted as MAKE by FDM and BUY)
      "process": "CNC",                          MAKE: FDM, CNC, SHEET, PCB ...        BUY: COTS ...
      "tags": ["6061-T6", "2 setups"],           MAKE: material, machine, anything true of the part
-     "dfm": "PASS",                             MAKE: verdict, or the part's result from fast_verify.parallel_dfm_check
+     "dfm": "PASS",                             MAKE: verdict, or the part's result from verify.parallel_dfm_check
      "vendor": "DigiKey", "sku": "...", "price": 12.5,                               BUY
      "badge": "...",                            replaces the composed badge text
      "callout": "4x M3x8 into the plate",       how it is joined
      "insertion_vector": (0, 0, 120),           from the installed position to the start of the flight, mm
-     "camera_azimuth": -50, "camera_elevation": 25,     degrees; azimuth 0 looks from +X, -90 from -Y, Z is up
+     "camera_azimuth": -50, "camera_elevation": 25,     optional, degrees; azimuth 0 looks from +X, -90 from -Y, Z is up
      "view_radius": 80,                         optional close-up: mm shown around the parts; default fits parts and flight
      "parts": [(shape, (r, g, b)), ...],        in installed position
      "moves": [{"insertion_vector": ..., "parts": [...]}, ...]}    instead of "parts": several motions one after the other,
@@ -20,7 +20,7 @@ One step of the manifest:
      "via": [(0, 0, 8), ...]                    waypoints of a bent way, offsets passed from the installed position outward
 
 The card shows only what the manifest says: a MAKE step without "dfm" reads "DFM NOT CHECKED". Pass the result of
-fast_verify.check_build_sequence as path_results to show the measured insertion result as well.
+verify.check_build_sequence as path_results to show the measured insertion result as well.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import contextlib
 import io
 import json
 import math
+import shutil
 import subprocess
 import tempfile
 import time
@@ -36,7 +37,9 @@ from pathlib import Path
 from typing import Sequence
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+
+from ._scene import font, poly
 
 RATE = 48000
 SLATE = np.array([0.50, 0.54, 0.60])            # settled parts drift toward this while a new one flies
@@ -51,20 +54,11 @@ CAM_END, FLY_START, LOCK = 0.42, 0.16, 0.66
 # =============================================================================
 # Text and card
 # =============================================================================
-def _font(size: float, bold: bool = False):
-    for f in (("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if bold else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")):
-        try:
-            return ImageFont.truetype(f, round(size))
-        except OSError:
-            pass
-    return ImageFont.load_default(size=round(size))
-
-
-def _wrap(d: ImageDraw.ImageDraw, text: str, font, width: float, most: int) -> list[str]:
+def _wrap(d: ImageDraw.ImageDraw, text: str, face, width: float, most: int) -> list[str]:
     lines, cur = [], ""
     for w in str(text).split():
         t = f"{cur} {w}".strip()
-        if cur and d.textlength(t, font=font) > width:
+        if cur and d.textlength(t, font=face) > width:
             lines.append(cur)
             cur = w
         else:
@@ -73,8 +67,8 @@ def _wrap(d: ImageDraw.ImageDraw, text: str, font, width: float, most: int) -> l
     cut = len(lines) > most
     lines = lines[:most]
     for i, ln in enumerate(lines):
-        if d.textlength(ln, font=font) > width or (cut and i == most - 1):
-            while ln and d.textlength(ln + "…", font=font) > width:
+        if d.textlength(ln, font=face) > width or (cut and i == most - 1):
+            while ln and d.textlength(ln + "…", font=face) > width:
                 ln = ln[:-1]
             lines[i] = ln.rstrip() + "…"
     return lines
@@ -107,7 +101,7 @@ def _card(step: dict, i: int, n: int, k: float, path_result: dict | None) -> tup
     """RGBA card of one step and the pixel box of its progress track."""
     w, m = round(600 * k), 30 * k
     d = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
-    small, name, body, pill = _font(21 * k, True), _font(38 * k, True), _font(25 * k), _font(20 * k, True)
+    small, name, body, pill = font(21 * k, True), font(38 * k, True), font(25 * k), font(20 * k, True)
     title = _wrap(d, step["part_label"] + (f"  ×{step['qty']}" if step.get("qty", 1) != 1 else ""), name, w - 2 * m, 2)
     note = _wrap(d, step.get("callout", ""), body, w - 2 * m, 3)
     rows, x = [[]], 0.0
@@ -152,7 +146,7 @@ def _card(step: dict, i: int, n: int, k: float, path_result: dict | None) -> tup
 
 def _title_card(title: str, lines: Sequence[str], k: float) -> Image.Image:
     d = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
-    big, body, m, w = _font(60 * k, True), _font(28 * k), 40 * k, 1000 * k
+    big, body, m, w = font(60 * k, True), font(28 * k), 40 * k, 1000 * k
     head = _wrap(d, title, big, w, 2)
     text = [ln for s in lines if s for ln in _wrap(d, s, body, w, 2)]
     wide = max(*(d.textlength(t, font=big) for t in head), *(d.textlength(t, font=body) for t in text), 1) if head or text else 1
@@ -222,47 +216,6 @@ def _write_wav(path: Path, seconds: float, events: list[tuple[float, float]]) ->
 # =============================================================================
 # Scene
 # =============================================================================
-def _poly(shapes, tol: float):
-    """One vtkPolyData with split normals and one with the feature edges, for several shapes together."""
-    import vtk
-    from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
-    v, f, n = [], [], 0
-    for s in shapes:
-        a, b = s.tessellate(tol, 0.25)
-        if b:
-            v.append(np.array([p.toTuple() for p in a]))
-            f.append(np.array(b, np.int64) + n)
-            n += len(a)
-    if not v:
-        raise ValueError("nothing to draw in this step")
-    v, f = np.vstack(v), np.vstack(f)
-    pts, cells = vtk.vtkPoints(), vtk.vtkCellArray()
-    pts.SetData(numpy_to_vtk(v, deep=True))
-    cells.SetCells(len(f), numpy_to_vtkIdTypeArray(np.c_[np.full(len(f), 3), f].ravel(), deep=True))
-    raw = vtk.vtkPolyData()
-    raw.SetPoints(pts)
-    raw.SetPolys(cells)
-    clean = vtk.vtkCleanPolyData()                                  # joins the faces, so seams and smooth joins draw no line
-    clean.SetInputData(raw)
-    clean.ToleranceIsAbsoluteOn()
-    clean.SetAbsoluteTolerance(1e-4)
-    normals = vtk.vtkPolyDataNormals()
-    normals.SetInputConnection(clean.GetOutputPort())
-    normals.SetFeatureAngle(30.0)
-    normals.SplittingOn()
-    normals.ConsistencyOff()
-    normals.Update()
-    edges = vtk.vtkFeatureEdges()
-    edges.SetInputConnection(clean.GetOutputPort())
-    edges.SetFeatureAngle(30.0)
-    edges.BoundaryEdgesOff()
-    edges.NonManifoldEdgesOff()
-    edges.ManifoldEdgesOff()
-    edges.ColoringOff()
-    edges.Update()
-    return normals.GetOutput(), edges.GetOutput(), v.min(0), v.max(0)
-
-
 class _Group:
     """All shapes of one color in one step: a surface, its edges, and a ghost that shows through what hides it."""
 
@@ -325,7 +278,15 @@ def _direction(az: float, el: float) -> np.ndarray:
     return np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
 
 
-_FIELDS = ("group_name", "part_label", "source_type", "insertion_vector", "camera_azimuth", "camera_elevation")
+_FIELDS = ("group_name", "part_label", "source_type", "insertion_vector")
+
+
+def _camera(step: dict) -> tuple[float, float]:
+    """(azimuth, elevation) as given, else a view from the side the part comes from, turned so that the flight is seen in profile."""
+    x, y, z = (float(v) for v in step["insertion_vector"])
+    flat = math.hypot(x, y)
+    az = math.degrees(math.atan2(y, x)) + 40 if flat > abs(z) else -55.0
+    return float(step.get("camera_azimuth", az)), float(step.get("camera_elevation", -20.0 if -z > flat else 25.0))
 
 
 def _validate(steps: Sequence[dict]) -> None:
@@ -367,6 +328,12 @@ def _windows(count: int) -> list[tuple[float, float]]:
     return [(FLY_START + j * late, FLY_START + j * late + fly) for j in range(count)]
 
 
+def need_ffmpeg() -> None:
+    for tool in ("ffmpeg", "ffprobe"):
+        if shutil.which(tool) is None:
+            raise RuntimeError(f"{tool} is not on PATH. The film needs it; mechkit inspect does not")
+
+
 def render_piece_by_piece_video(steps_manifest: Sequence[dict], output_mp4_path: str | Path, title: str, subtitle: str,
                                 resolution: tuple[int, int] = (1920, 1080), fps: int = 30, *, step_seconds: float = 2.8,
                                 intro_seconds: float = 2.0, outro_seconds: float = 3.5, tess_tol: float = 0.08,
@@ -374,13 +341,14 @@ def render_piece_by_piece_video(steps_manifest: Sequence[dict], output_mp4_path:
                                 verbose: bool = False) -> dict:
     """Render the build as an H.264 + AAC MP4 and a 3 x 3 contact sheet taken from the finished file.
 
-    A step may override its length with "seconds". path_results is the result of fast_verify.check_build_sequence.
+    A step may override its length with "seconds". path_results is the result of verify.check_build_sequence.
     Returns paths, timings and what ffprobe reads from the file. Raises if encoding fails.
     """
+    need_ffmpeg()
     import vtk
     from vtkmodules.util.numpy_support import vtk_to_numpy
 
-    from .fast_verify import as_shape, moves_of, route_of
+    from .verify import as_shape, moves_of, route_of, shape_and_color
     t0 = time.perf_counter()
     _validate(steps_manifest)
     W, H = resolution
@@ -398,11 +366,11 @@ def render_piece_by_piece_video(steps_manifest: Sequence[dict], output_mp4_path:
     for s in steps_manifest:
         by: dict[tuple, list] = {}
         for m, mv in enumerate(moves_of(s)):
-            for shape, color in mv["parts"]:
-                by.setdefault((m, tuple(float(c) for c in color)), []).append(as_shape(shape))
+            for shape, color in map(shape_and_color, mv["parts"]):
+                by.setdefault((m, color), []).append(as_shape(shape))
         g, lo, hi = [], np.full(3, np.inf), np.full(3, -np.inf)
         for (m, color), shapes in by.items():
-            face, edge, a, b = _poly(shapes, tess_tol)
+            face, edge, a, b = poly(shapes, tess_tol)
             g.append(_Group((face, edge), color, 1.3 * k))
             g[-1].move, g[-1].mid = m, (a + b) / 2
             lo, hi = np.minimum(lo, a), np.maximum(hi, b)
@@ -427,11 +395,11 @@ def render_piece_by_piece_video(steps_manifest: Sequence[dict], output_mp4_path:
         r = float(np.clip(np.linalg.norm(b - a) / 2 * 1.45, 0.40 * r_all, 1.05 * r_all))
         if s.get("view_radius"):                                    # small parts in a big machine
             focus, r = (lo + hi) / 2, float(s["view_radius"])
-        az = float(s["camera_azimuth"])
+        az, el = _camera(s)
         if prev_az is not None:
             az = prev_az + (az - prev_az + 180) % 360 - 180
         prev_az = az
-        keys.append((focus, r, az, float(np.clip(s["camera_elevation"], -85, 85))))
+        keys.append((focus, r, az, float(np.clip(el, -85, 85))))
     start = (center_all, r_all, keys[0][2] - 25, 24.0)
     end = (center_all, r_all * 1.04, keys[-1][2], 24.0)
 
@@ -633,7 +601,7 @@ def make_contact_sheet(mp4: str | Path, seconds: Sequence[float], output_png: st
     gap = 6
     rows = -(-len(tiles) // cols)
     sheet = Image.new("RGB", (cols * w + (cols + 1) * gap, rows * h + (rows + 1) * gap), CARD)
-    d, f = ImageDraw.Draw(sheet), _font(15, True)
+    d, f = ImageDraw.Draw(sheet), font(15, True)
     for i, (im, t) in enumerate(zip(tiles, seconds)):
         x, y = gap + (i % cols) * (w + gap), gap + (i // cols) * (h + gap)
         sheet.paste(im, (x, y))

@@ -9,8 +9,8 @@ dist/
 .venv/
 .pytest_cache/
 
-# mechkit self-test
-mechkit/test_output/
+# mechkit output of any project
+out/
 
 # Editors and OS
 .idea/

@@ -1,0 +1,4 @@
+item,qty,source,description,mpn
+BASE,1,MAKE,Printed base,
+LID,1,MAKE,Printed lid,
+SCR-M3X10,2,BUY,Socket head cap screw M3x10,ISO 4762 M3x10

@@ -1,0 +1,12 @@
+{
+  "screw_m3x10": {
+    "mpn": "ISO 4762 M3x10",
+    "length_mm": {"value": 10.0, "source": "ISO 4762", "status": "datasheet"},
+    "head_d_mm": {"value": 5.5, "source": "ISO 4762", "status": "datasheet"}
+  },
+  "board": {
+    "mpn": "REPLACE-ME",
+    "note": "Example of a dimension nobody has confirmed yet: it stays on the list of hold points until its status is measured.",
+    "height_mm": {"value": 12.0, "tol_mm": 0.5, "source": "seller photo", "status": "measure-before-print", "note": "Measure the tallest component with calipers."}
+  }
+}

@@ -4,25 +4,49 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mechkit"
-version = "0.1.0"
-description = "Geometry gates for hardware design agents: DFM, insertion paths, build order, multi-pose clashes, STEP trees and assembly films"
-readme = "mechkit/README.md"
-requires-python = ">=3.12"
+dynamic = ["version"]
+description = "Hardware gate runner and design contract toolchain for parametric CAD assemblies"
+readme = "README.md"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Ario Barin Ostovary" }]
-dependencies = [
-    "cadquery>=2.8",
-    "numba",
-    "numpy>=2",
-    "pillow",
-    "scipy",
-    "trimesh",
-    "vtk",
+dependencies = []                       # contract, lint, BOM, freshness and the CLI are pure standard library
+
+[project.optional-dependencies]
+# The lowest versions the whole test suite passes on. CadQuery below 2.6 writes a different STEP tree.
+cad = [
+    "cadquery>=2.6",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "trimesh>=4.4",
+    "numba>=0.60",
+    "vtk>=9.3",
+    "Pillow>=10.0",
 ]
+video = ["mechkit[cad]"]                # also needs ffmpeg and ffprobe on PATH
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+mechkit = "mechkit.cli:main"
 
 [project.urls]
 Repository = "https://github.com/ariobarin/agentic-mechatronics"
 
 [tool.setuptools]
 packages = ["mechkit"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mechkit.__version__" }
+
+[tool.setuptools.package-data]
+mechkit = ["template/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "slow: needs the CAD kernel, minutes on a small machine",
+    "cad: needs the [cad] extra",
+    "video: needs the [cad] extra and ffmpeg",
+]
