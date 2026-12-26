@@ -1,4 +1,4 @@
-![Agentic Mechatronics — deterministic hardware gates for parametric CAD assemblies](docs/media/og_agentic_mechatronics.png)
+![Agentic Mechatronics: deterministic hardware gates for parametric CAD assemblies](docs/media/og_agentic_mechatronics.png)
 
 # Agentic Mechatronics
 
@@ -33,7 +33,7 @@ SKIPPED, not verified (5)
 PASS  72 checks, 0 P0, 0 P1, 1 hold point, 5 skipped  [21.3 s, 5.8 s of it loading the CAD]
 ```
 
-Inject four silent hardware bugs with [`break_demo.py`](examples/geared_actuator/break_demo.py) — every one turns the gate red:
+Inject four silent hardware bugs with [`break_demo.py`](examples/geared_actuator/break_demo.py); every one turns the gate red:
 
 ```text
 $ python examples/geared_actuator/break_demo.py
@@ -66,7 +66,7 @@ Requires Python 3.11+. Do **not** run `pip install mechkit` (that PyPI name belo
 git clone https://github.com/ariobarin/agentic-mechatronics
 cd agentic-mechatronics
 
-pip install -e .              # pure-Python core (contract, lint, BOM, freshness, CLI) — <2 s, zero C++ deps
+pip install -e .              # pure-Python core (contract, lint, BOM, freshness, CLI): <2 s, zero C++ deps
 pytest -m "not slow"          # 55 core unit tests in a few seconds
 
 pip install -e ".[cad]"       # adds CadQuery + VTK for DFM, clashes, insertion paths, STEP, and inspect PNGs
@@ -100,10 +100,10 @@ python examples/geared_actuator/break_demo.py
 
 ## Origin & Verification Boundary
 
-These gates were forged on two full parametric virtual prototypes — the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0) — where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
+These gates were developed for two full parametric virtual prototypes, the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0), where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
 
 **Scope.** `mechkit` ships deterministic checkers for CadQuery parametric assemblies, FDM makeability (with an extensible process-checker hook), fasteners, 1D worst-case and RSS tolerance stacks, wire/fuse and rail budgets, BOM parity, multi-pose B-Rep clashes with mandatory `expect_clash` control poses, swept 3D insertion paths, AP214 STEP round-trip + B-Rep mates, and headless VTK inspection sheets. It does not ship FEA, thermal solvers, PCB DRC, or CNC toolpath verification.
 
 **Status: `SOFTWARE-VERIFIED — READY FOR PROTOTYPE BUILD`.** Software gates catch every defect encoded in geometry and specs before you cut aluminum or wait 14 hours for a print. Calipers and first-article measurement close the rest.
 
-MIT License — see [LICENSE](LICENSE).
+MIT License (see [LICENSE](LICENSE)).

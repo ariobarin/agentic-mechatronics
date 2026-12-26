@@ -55,9 +55,9 @@ mechkit inspect <dir>
 ```
 
 Open and examine every generated PNG in `out/inspect/`:
-- `ortho_6view.png` — overall envelope, proportions, mirrored features, part legend.
-- `exploded.png` — build order, insertion vectors, screw and bearing alignment.
-- `section_x.png`, `section_y.png`, `section_z.png` — wall thicknesses, thread/insert clearance, bearing seats, gear mesh (cut faces are outlined in red).
+- `ortho_6view.png`: overall envelope, proportions, mirrored features, part legend.
+- `exploded.png`: build order, insertion vectors, screw and bearing alignment.
+- `section_x.png`, `section_y.png`, `section_z.png`: wall thicknesses, thread/insert clearance, bearing seats, gear mesh (cut faces are outlined in red).
 
 Ask concrete mechanical questions (*"Can a hex key reach every socket head?"*, *"Is any part floating or inverted?"*). Confirm every visual finding numerically and add a contract rule or pose if a gate missed it. If your environment cannot view images, explicitly report that visual inspection was not performed.
 

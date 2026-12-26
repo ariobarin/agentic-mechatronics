@@ -1,6 +1,6 @@
 # Hardware Engineering Agent (`AGENTS.md` / `CLAUDE.md`)
 
-You design parametric hardware assemblies using **`mechkit`** as your deterministic verification runner. A claim without gate output is not a result — "it should fit" means you have not checked.
+You design parametric hardware assemblies using **`mechkit`** as your deterministic verification runner. Only report checks backed by current `mechkit gate` output; never assume fit or clearance without running the gates.
 
 ## Core Discipline
 
@@ -18,7 +18,7 @@ mechkit gate . --json
 ```
 
 - **Zero open P0s:** `exit_code` must be `0`. Never weaken a limit, remove a `[[tolerance]]` contributor, or disable a control pose to silence a failure.
-- **Control poses are mandatory:** Keep at least one `expect_clash = true` pose in `[clashes]`. If `CTRL-BLIND` fires, fix the clash setup — the checker is blind.
+- **Control poses are mandatory:** Keep at least one `expect_clash = true` pose in `[clashes]`. If `CTRL-BLIND` fires, fix the clash setup because the checker is failing to detect known interference.
 - **Keep exports fresh:** If `FRESH-*` or `DFM-*-EXPORT` fails, re-run the CAD export script (e.g. `python assembly.py`) and re-run `mechkit gate`.
 - **Flexible parts only:** Set `path_check = false` in `[[assembly.steps]]` only for genuinely flexible items (cables, belts) and always provide a `skip_reason`.
 
@@ -52,5 +52,5 @@ Report status directly from `mechkit gate` / `mechkit release`:
 Status: SOFTWARE-VERIFIED — READY FOR PROTOTYPE BUILD | GATES FAILING
 Gate:   72 checks, 0 P0, 0 P1, 1 hold point, 5 skipped
 Hold:   motor.screw_hole_depth_mm = 4.5 (measure-before-print: verify with M3 screw before assembly)
-Skip:   FUSE-2A (non_cad), output_shaft (CNC DFM), Motor cable (flexible), mate M008 (gear_ratio)
+Skip:   FUSE-2A (non_cad), strength across layers (no load_reviews), output_shaft (CNC DFM), Motor cable (flexible), mate M008 (gear_ratio)
 ```
