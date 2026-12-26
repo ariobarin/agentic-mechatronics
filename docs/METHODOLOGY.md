@@ -6,7 +6,7 @@ Coding agents succeed because compilers and test suites reject bad edits in seco
 
 ## Four Scars That Built These Gates
 
-Every gate in `mechkit` exists because a real failure slipped past earlier checks on the 517-part **G0-300** and 367-part **G0-180** virtual prototypes ([g0.ariobarin.com](https://g0.ariobarin.com), [github.com/ariobarin/p-series](https://github.com/ariobarin/p-series)):
+Every gate in `mechkit` exists because a real failure slipped past earlier checks on the 517-part **G0-300** and 367-part **G0-180** virtual prototypes ([g0.ariobarin.com](https://g0.ariobarin.com), [github.com/ariobarin/g0](https://github.com/ariobarin/g0)):
 
 | Failure caught | Why existing checks missed it | What `mechkit` enforces now |
 |---|---|---|

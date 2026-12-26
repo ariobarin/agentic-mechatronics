@@ -100,7 +100,7 @@ python examples/geared_actuator/break_demo.py
 
 ## Origin & Verification Boundary
 
-These gates were forged on two full parametric virtual prototypes — the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/p-series](https://github.com/ariobarin/p-series) — where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
+These gates were forged on two full parametric virtual prototypes — the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0) — where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
 
 **Scope.** `mechkit` ships deterministic checkers for CadQuery parametric assemblies, FDM makeability (with an extensible process-checker hook), fasteners, 1D worst-case and RSS tolerance stacks, wire/fuse and rail budgets, BOM parity, multi-pose B-Rep clashes with mandatory `expect_clash` control poses, swept 3D insertion paths, AP214 STEP round-trip + B-Rep mates, and headless VTK inspection sheets. It does not ship FEA, thermal solvers, PCB DRC, or CNC toolpath verification.
 
