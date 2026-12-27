@@ -35,6 +35,8 @@ PASS  72 checks, 0 P0, 0 P1, 1 hold point, 5 skipped  [21.3 s, 5.8 s of it loadi
 
 Inject four silent hardware bugs with [`break_demo.py`](examples/geared_actuator/break_demo.py); every one turns the gate red:
 
+![Four hardware traps caught by mechkit: trapped gear, blind-hole bottoming, 1D bearing-seat tolerance stackup, and blind-checker control pose guard](docs/media/mechkit_four_traps.png)
+
 ```text
 $ python examples/geared_actuator/break_demo.py
 
@@ -60,18 +62,27 @@ CAUGHT  Blind control: the pose that must clash does not
 
 ## Quickstart
 
-Requires Python 3.11+. Do **not** run `pip install mechkit` (that PyPI name belongs to an unrelated package).
+Requires Python 3.11+ (tested on Windows 11 and Raspberry Pi 5 ARM64 Linux / Python 3.13). Do **not** run `pip install mechkit` (that PyPI name belongs to an unrelated package).
 
 ```bash
 git clone https://github.com/ariobarin/agentic-mechatronics
 cd agentic-mechatronics
 
-pip install -e .              # pure-Python core (contract, lint, BOM, freshness, CLI): <2 s, zero C++ deps
-pytest -m "not slow"          # 55 core unit tests in a few seconds
+python3 -m venv .venv
+source .venv/bin/activate     # Windows: .venv\Scripts\activate
+
+pip install -e ".[dev]"       # pure-Python core + pytest: <2 s, zero C++ deps
+pytest -m "not slow"          # 55 core unit tests in ~3 s
 
 pip install -e ".[cad]"       # adds CadQuery + VTK for DFM, clashes, insertion paths, STEP, and inspect PNGs
 mechkit gate examples/geared_actuator
 python examples/geared_actuator/break_demo.py
+```
+
+On headless Linux / Raspberry Pi hosts without an active display, run `mechkit inspect` under Xvfb (`sudo apt install xvfb` or `libosmesa6`):
+
+```bash
+xvfb-run -a -s "-screen 0 1280x1024x24" mechkit inspect examples/geared_actuator
 ```
 
 `ffmpeg` is **not** required for the quickstart, tests, gates, or `mechkit inspect`; it is only needed if you run `mechkit video`.
@@ -100,10 +111,10 @@ python examples/geared_actuator/break_demo.py
 
 ## Origin & Verification Boundary
 
-These gates were developed for two full parametric virtual prototypes, the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0), where swept path proofs caught five real assembly-order traps before anything reached a print bed. See the [four engineering scars](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for what slipped past earlier checks.
+`mechkit` is the standalone, project-agnostic CLI extracted from the verification modules (`pseries_kit/` and per-printer linters) developed for two full parametric virtual prototypes: the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0). See [docs/METHODOLOGY.md](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for the four physical failure modes that shaped these gates.
 
-**Scope.** `mechkit` ships deterministic checkers for CadQuery parametric assemblies, FDM makeability (with an extensible process-checker hook), fasteners, 1D worst-case and RSS tolerance stacks, wire/fuse and rail budgets, BOM parity, multi-pose B-Rep clashes with mandatory `expect_clash` control poses, swept 3D insertion paths, AP214 STEP round-trip + B-Rep mates, and headless VTK inspection sheets. It does not ship FEA, thermal solvers, PCB DRC, or CNC toolpath verification.
+**Scope.** `mechkit` ships deterministic checkers for CadQuery parametric assemblies, FDM makeability (with an extensible process-checker hook), fasteners, 1D worst-case and RSS tolerance stacks, wire/fuse and rail budgets, BOM parity, multi-pose B-Rep clashes with mandatory `expect_clash` control poses, swept 3D insertion paths, AP214 STEP round-trip + B-Rep mates, and headless VTK inspection sheets. Pair with dedicated FEA, thermal, or PCB DRC tools as needed.
 
-**Status: `SOFTWARE-VERIFIED — READY FOR PROTOTYPE BUILD`.** Software gates catch every defect encoded in geometry and specs before you cut aluminum or wait 14 hours for a print. Calipers and first-article measurement close the rest.
+**Status: v0.2, ready for parametric hardware workflows.** Deterministic gates catch encoded geometry, fastener, and build-order defects before you cut aluminum or start a 14-hour print; first-article caliper inspection closes the physical loop.
 
 MIT License (see [LICENSE](LICENSE)).
