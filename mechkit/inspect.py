@@ -10,6 +10,8 @@ VTK off screen and Pillow. No window, no ffmpeg.
 from __future__ import annotations
 
 import math
+import os
+import sys
 import time
 from pathlib import Path
 from typing import Sequence
@@ -31,6 +33,8 @@ class _Stage:
     """One off-screen window for all pictures, because opening one is slow. Parallel projection, lights that follow the camera."""
 
     def __init__(self):
+        if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+            os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
         import vtk
         self.vtk, self.w, self.h = vtk, 0, 0
         self.ren = vtk.vtkRenderer()

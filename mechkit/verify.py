@@ -17,12 +17,15 @@ import importlib.util
 import json
 import math
 import os
+import multiprocessing
 import re
 import sys
 import tempfile
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
+
+_SPAWN = multiprocessing.get_context("spawn")
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -53,7 +56,7 @@ def _run(fn, jobs: Sequence[tuple], max_workers: int | None, worth_s: float = 15
     if not left:
         return out, 1
     n = min(n, len(left))
-    with ProcessPoolExecutor(n) as pool:
+    with ProcessPoolExecutor(n, mp_context=_SPAWN) as pool:
         return out + [f.result() for f in [pool.submit(fn, *job) for job in left]], n
 
 
@@ -127,7 +130,7 @@ def parallel_dfm_check(stl_dir: str | Path | Sequence[str | Path], max_workers: 
         for f in order:
             note(f, _dfm_job(checker, str(f), profile, load_reviews))
     else:
-        with ProcessPoolExecutor(n) as pool:
+        with ProcessPoolExecutor(n, mp_context=_SPAWN) as pool:
             jobs = {pool.submit(_dfm_job, checker, str(f), profile, load_reviews): f for f in order}
             for j in as_completed(jobs):
                 note(jobs[j], j.result())
