@@ -109,6 +109,13 @@ xvfb-run -a -s "-screen 0 1280x1024x24" mechkit inspect examples/geared_actuator
 | [prompts/HARDWARE_AGENT_PROMPT.md](prompts/HARDWARE_AGENT_PROMPT.md) | Drop-in `AGENTS.md` / `CLAUDE.md` engineering loop bound to `mechkit` |
 | [mechkit/README.md](mechkit/README.md) | Python API and module architecture for `mechkit` v0.2 |
 
+## Real-World Dogfooding: 367-Part G0-180 Printer
+
+Running `mechkit gate p180-mini` against the real 367-part **G0-180** printer ([`p180-mini/mechkit.toml`](https://github.com/ariobarin/g0/blob/main/p180-mini/mechkit.toml)) evaluates **578 checks** in one command:
+- **Clashes:** `0` collisions across 12 travel poses (365 rigid parts) with mandatory `expect_clash` control pose verified.
+- **Build order, DFM & STEP:** all `367` parts installed once, `16/16` STLs makeable (`0` failures), and `367/367` STEP parts verified on read-back.
+- **Electrical lint caught 2 real P0s (exit `1`):** flagged the 22 AWG (`3 A` seller-rated) hotend, fan, and probe branches powered off the 24 V PSU with no inline branch fuse protection — proving the gate refuses to exit `0` until real hardware risks are resolved.
+
 ## Origin & Verification Boundary
 
 `mechkit` is the standalone, project-agnostic CLI extracted from the verification modules (`pseries_kit/` and per-printer linters) developed for two full parametric virtual prototypes: the **G0-300** (517 parts, CoreXY) and **G0-180** (367 parts, cantilever) printers at [g0.ariobarin.com](https://g0.ariobarin.com) and [github.com/ariobarin/g0](https://github.com/ariobarin/g0). See [docs/METHODOLOGY.md](docs/METHODOLOGY.md#four-scars-that-built-these-gates) for the four physical failure modes that shaped these gates.
