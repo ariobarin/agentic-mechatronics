@@ -114,7 +114,7 @@ xvfb-run -a -s "-screen 0 1280x1024x24" mechkit inspect examples/geared_actuator
 Running `mechkit gate p180-mini` against the real 367-part **G0-180** printer ([`p180-mini/mechkit.toml`](https://github.com/ariobarin/g0/blob/main/p180-mini/mechkit.toml)) evaluates **578 checks** in one command:
 - **Clashes:** `0` collisions across 12 travel poses (365 rigid parts) with mandatory `expect_clash` control pose verified.
 - **Build order, DFM & STEP:** all `367` parts installed once, `16/16` STLs makeable (`0` failures), and `367/367` STEP parts verified on read-back.
-- **Electrical lint caught 2 real P0s (exit `1`):** flagged the 22 AWG (`3 A` seller-rated) hotend, fan, and probe branches powered off the 24 V PSU with no inline branch fuse protection — proving the gate refuses to exit `0` until real hardware risks are resolved.
+- **Electrical lint caught 2 real P0s (exit `1`):** flagged the unfused 22 AWG hotend (paired `6 A`), fan, and probe (`3 A`) branches powered off the 24 V PSU (`12.3 A` overload limit) with no inline branch fuse protection — proving the gate refuses to exit `0` until real hardware risks are resolved.
 
 ## Origin & Verification Boundary
 
